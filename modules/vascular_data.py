@@ -9,6 +9,58 @@ from vtk import vtkImageExport
 from vtk.util import numpy_support
 import os
 
+def parseCTGRFile(fn):
+    """
+    Parses a .ctgr XML file and extracts contour data
+    Returns same format as parseGroupFile for compatibility
+    """
+    import xml.etree.ElementTree as ET
+    
+    tree = ET.parse(fn)
+    root = tree.getroot()
+    
+    group = {}
+    
+    # Parse each contour
+    for contour in root.findall('.//contour'):
+        contour_id = int(contour.get('id'))
+        
+        # Get path point info
+        path_point = contour.find('path_point')
+        if path_point is None:
+            continue
+            
+        pos_elem = path_point.find('pos')
+        tangent_elem = path_point.find('tangent') 
+        rotation_elem = path_point.find('rotation')
+        
+        if None in [pos_elem, tangent_elem, rotation_elem]:
+            continue
+        
+        # Extract position, tangent (normal), rotation (xhat)
+        pos = [float(pos_elem.get('x')), float(pos_elem.get('y')), float(pos_elem.get('z'))]
+        nrm = [float(tangent_elem.get('x')), float(tangent_elem.get('y')), float(tangent_elem.get('z'))]
+        xhat = [float(rotation_elem.get('x')), float(rotation_elem.get('y')), float(rotation_elem.get('z'))]
+        
+        # Extract contour points
+        contour_points = []
+        for point in contour.findall('.//contour_points/point'):
+            x = float(point.get('x'))
+            y = float(point.get('y')) 
+            z = float(point.get('z'))
+            contour_points.append([x, y, z])
+        
+        if not contour_points:
+            continue
+            
+        # Store in same format as original parseGroupFile
+        group[contour_id] = {
+            'contour': np.array(contour_points),
+            'points': pos + nrm + xhat  # 9-element vector like original
+        }
+    
+    return group
+
 def qc_deviation(c):
     p = np.mean(c,axis=0)
 
@@ -464,7 +516,7 @@ def VTKSPtoNumpy(vol):
     if np.sum(dims) == 0:
         return np.zeros((1,64,64))
     if (exporter.GetDataScalarType() == 3):
-    	dtype = UnsignedInt8
+    	dtype = np.uint8 # Before it said UnsignedInt8 - I changed it to uint8 since that was not a valid type
     if (exporter.GetDataScalarType() == 4):
     	dtype = np.short
     if (exporter.GetDataScalarType() == 5):
